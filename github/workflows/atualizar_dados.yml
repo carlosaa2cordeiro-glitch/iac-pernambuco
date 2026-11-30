@@ -1,0 +1,32 @@
+# Atualiza automaticamente os dados da APAC toda segunda-feira e publica no site.
+# Também pode ser rodado à mão: aba "Actions" do GitHub → "Atualizar dados da APAC" → "Run workflow".
+# Observação: os servidores do GitHub ficam fora do Brasil. Se a APAC recusar a conexão, este
+# robô falha (o site continua no ar com os dados anteriores) — use então o ATUALIZAR_DADOS_WINDOWS.bat.
+name: Atualizar dados da APAC
+
+on:
+  schedule:
+    - cron: "17 9 * * 1"   # segundas, 06:17 no horário de Brasília
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  coletar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-coleta.txt
+      - run: python coletar_dados.py
+      - name: Publicar dados novos
+        run: |
+          git config user.name "robo-dados-apac"
+          git config user.email "robo-dados-apac@users.noreply.github.com"
+          git add dados/postos.csv dados/chuva_mensal.csv.gz dados/atualizado.txt config.json
+          git diff --cached --quiet || git commit -m "Dados APAC atualizados em $(date +%d/%m/%Y)"
+          git push
