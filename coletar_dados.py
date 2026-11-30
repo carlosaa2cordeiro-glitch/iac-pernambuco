@@ -33,8 +33,17 @@ ARQ_DATA = DADOS_DIR / "atualizado.txt"
 ANO_INICIAL = 1910
 
 
+ARQ_LOG = DADOS_DIR / "coleta_log.txt"
+
+
 def log(msg: str):
-    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+    linha = f"[{datetime.now():%d/%m %H:%M:%S}] {msg}"
+    print(linha, flush=True)
+    try:
+        with open(ARQ_LOG, "a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+    except OSError:
+        pass
 
 
 def carregar_base_existente(cache: Cache):
@@ -85,6 +94,8 @@ def main():
     ap.add_argument("--limite", type=int, default=0, help="no máximo N postos nesta rodada (0 = sem limite)")
     a = ap.parse_args()
 
+    log("=" * 60)
+    log("Coleta iniciada. NÃO feche esta janela até aparecer 'Concluído'.")
     cache = Cache(DADOS_DIR / "cache_coleta.sqlite")
     if not a.refazer:
         carregar_base_existente(cache)
@@ -103,8 +114,8 @@ def main():
                 coletor.baixar_posto(p, ANO_INICIAL, ano_fim, forcar=a.refazer)
             except Exception as e:  # um posto com problema não para a coleta
                 log(f"   erro: {e}")
-            if i % 25 == 0:
-                exportar(cache)  # salva o progresso de tempos em tempos
+            if i == 1 or i % 10 == 0:
+                exportar(cache)  # salva o progresso: os arquivos já aparecem na pasta dados
     finally:
         coletor.fechar()
         exportar(cache)
@@ -112,4 +123,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+        log("ERRO GERAL:\n" + traceback.format_exc())
+        sys.exit(1)

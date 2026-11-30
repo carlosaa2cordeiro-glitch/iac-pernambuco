@@ -512,6 +512,16 @@ def _promover_cabecalho(df: pd.DataFrame) -> pd.DataFrame:
 _TRACOS = {"-", "--", "—", "–"}
 
 
+def ler_tabelas_html(html: str) -> list[pd.DataFrame]:
+    """pandas.read_html com lxml quando existir; senão usa BeautifulSoup + html5lib (sem compilar nada)."""
+    try:
+        import lxml  # noqa: F401
+        flavor = "lxml"
+    except ImportError:
+        flavor = "bs4"
+    return pd.read_html(StringIO(html), decimal=",", thousands=".", flavor=flavor)
+
+
 def extrair_mensal(html_ou_tabelas, ano_padrao: Optional[int] = None, codigo_posto: Optional[str] = None,
                    traco_zero: bool = True) -> pd.DataFrame:
     """
@@ -524,7 +534,7 @@ def extrair_mensal(html_ou_tabelas, ano_padrao: Optional[int] = None, codigo_pos
     """
     if isinstance(html_ou_tabelas, str):
         try:
-            tabelas = pd.read_html(StringIO(html_ou_tabelas), decimal=",", thousands=".")
+            tabelas = ler_tabelas_html(html_ou_tabelas)
         except ValueError:
             return pd.DataFrame(columns=["ano", "mes", "valor", "dias"])
     else:
