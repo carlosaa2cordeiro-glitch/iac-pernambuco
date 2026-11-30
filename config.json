@@ -1,0 +1,28 @@
+{
+  "_comentario": "Configurações do App IAC. 'apac_url' é o endereço da página de Histórico de chuvas da APAC; o app procura e salva sozinho quando o site muda. Também pode ser alterado na aba Coleta.",
+  "apac_url": "http://old.apac.pe.gov.br/meteorologia/monitoramento-pluvio.php",
+  "apac_urls_alternativas": [],
+  "motor": "auto",
+  "campos": {
+    "data_inicial": "",
+    "data_final": "",
+    "posto": "",
+    "mesorregiao": "",
+    "visualizacao": "",
+    "valor_visualizacao": ""
+  },
+  "formato_data": "%d/%m/%Y",
+  "pausa_entre_consultas_seg": 1.0,
+  "tempo_limite_seg": 60,
+  "anos_por_consulta": 100,
+  "ano_inicial_padrao": 1990,
+  "ano_final_padrao": 2025,
+  "minimo_anos": 30,
+  "meses_minimos_para_ano_valido": 12,
+  "apac_paginas_iniciais": [
+    "https://www.apac.pe.gov.br/",
+    "https://apac.pe.gov.br/"
+  ],
+  "traco_como_zero": true,
+  "_traco": "Na APAC, '-' num mês = nenhum dia com chuva > 0 registrado. true: conta como 0 mm (anos com todos os meses '-' ficam sem dado). false: conta como falha."
+}
