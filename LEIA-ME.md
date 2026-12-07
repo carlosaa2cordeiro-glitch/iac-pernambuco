@@ -103,16 +103,19 @@ Os valores emprestados aparecem coloridos na tabela do site e na planilha (com c
 
 ## A planilha Excel
 
+Segue o modelo do projeto (planilha IAC de Arcoverde/INMET):
+
 | Aba | Conteúdo |
 |---|---|
-| Leia-me | localidade, postos, composição da série, método e legenda de cores |
-| IAC | tabela completa: ano, chuva de jan a dez, total anual, meses com dado, anomalia, IAC, classe e fonte dos dados |
-| Cálculo do IAC | N̄, M̄, X̄ (fórmulas) e a série ordenada que mostra os 10 anos que formam M̄ e os 10 que formam X̄ |
-| Classes, Estatísticas, Testes, IAC mensal | frequência das classes, estatística descritiva, Mann-Kendall/Sen/Pettitt, IAC de cada mês |
-| Postos | dados originais de cada posto usado |
-| Gráficos | gráfico do IAC (Excel) e figuras |
+| IAC-anual | Código, Posto, Ano, Janeiro a Dezembro, Meses com dado, SOMA, Média de jan a dez, Anomalia, IAC e Classe de intensidade; parâmetros do IAC (colunas W:X) e série crescente/decrescente (Z:AB) |
+| Dados do Posto | espelho dos dados mensais com o total anual e a análise decadal |
+| Gráfico IAC | gráfico de colunas do IAC anual |
+| Classes, Estatísticas, Testes | frequência das classes, estatística da chuva anual (anos completos) e climatologia, Mann-Kendall/Sen/Pettitt |
+| Postos | dados originais de cada posto, quando a série junta mais de um |
+| Leia-me | localidade, composição da série, método e legenda de cores |
 
-Tudo é fórmula: se corrigir um valor (números azuis) ou mudar um parâmetro (células amarelas), o resto recalcula.
+Tudo é fórmula: se corrigir um valor (números azuis) ou mudar o mínimo de meses (célula amarela X3), o resto recalcula.
+O IAC usa a média dos meses com dado no ano (coluna R); com o mínimo de 12 meses isso equivale ao total anual.
 
 ## Método (resumo)
 - IAC (Rooy, 1965): positivo `3(N−N̄)/(M̄−N̄)`; negativo `−3(N−N̄)/(X̄−N̄)`; M̄/X̄ = média dos 10 maiores/menores totais anuais.

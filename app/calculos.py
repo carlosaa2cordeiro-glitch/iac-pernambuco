@@ -27,15 +27,16 @@ CLASSES_IAC = [
 def classificar_iac(v: float) -> str:
     if v is None or pd.isna(v):
         return "Sem dado"
-    if v >= 4:
+    # mesmos limites da planilha do projeto
+    if v > 4:
         return "Extremamente úmido"
     if v >= 2:
         return "Muito úmido"
     if v >= 0:
         return "Úmido"
-    if v > -2:
+    if v >= -2:
         return "Seco"
-    if v > -4:
+    if v >= -4:
         return "Muito seco"
     return "Extremamente seco"
 
@@ -199,10 +200,13 @@ def preparar_serie(tab: pd.DataFrame, op: OpcoesSerie) -> tuple[pd.DataFrame, pd
         preenchidos = mask.sum(axis=1)
         t = t.fillna(medias)
     total = t.sum(axis=1, min_count=1)
-    ok = (validos + (preenchidos if op.preencher_falhas else 0)) >= op.meses_minimos
+    usados = t.notna().sum(axis=1)
+    ok = (usados >= op.meses_minimos) & (usados > 0)
     anual = pd.DataFrame({
         "Ano": t.index, "Total": total.values, "Meses_validos": validos.values,
         "Falhas_preenchidas": preenchidos.values, "Valido": ok.values,
+        # média dos meses com dado (coluna "Média - de jan a dez" da planilha); o IAC usa esta média
+        "Media_mensal": (total / usados.where(usados > 0)).values,
     })
     return t, anual
 
@@ -212,14 +216,19 @@ def calcular_iac(anual: pd.DataFrame, n_extremos: int = 10) -> tuple[pd.DataFram
     IAC de Rooy (1965):
         anomalia positiva: IAC =  3 (N - Nmed) / (M - Nmed)
         anomalia negativa: IAC = -3 (N - Nmed) / (X - Nmed)
-    N = total anual; Nmed = média da série; M = média dos 10 maiores; X = média dos 10 menores.
+    N = precipitação do ano; Nmed = média da série; M = média dos 10 maiores; X = média dos 10 menores.
+
+    Como na planilha do projeto, N é a MÉDIA dos meses com dado no ano ("Média - de jan a dez"). Aqui ela
+    é expressa em mm/ano (× 12): num ano com os 12 meses é exatamente o total anual, e o IAC é o mesmo da
+    planilha (o índice não muda com a escala).
     """
     v = anual[anual["Valido"]].copy()
     if len(v) < 3:
         raise ValueError("Série muito curta para o IAC (são necessários anos completos).")
     n = min(n_extremos, len(v) // 2) or 1
-    ordenado = v["Total"].sort_values()
-    media = v["Total"].mean()
+    base = (v["Media_mensal"] * 12) if "Media_mensal" in v else v["Total"]
+    ordenado = base.sort_values()
+    media = base.mean()
     M = ordenado.tail(n).mean()
     X = ordenado.head(n).mean()
 
@@ -228,8 +237,8 @@ def calcular_iac(anual: pd.DataFrame, n_extremos: int = 10) -> tuple[pd.DataFram
             return 3 * (N - media) / (M - media) if M != media else 0.0
         return -3 * (N - media) / (X - media) if X != media else 0.0
 
-    v["Anomalia_mm"] = v["Total"] - media
-    v["IAC"] = v["Total"].apply(f)
+    v["Anomalia_mm"] = base - media
+    v["IAC"] = base.apply(f)
     v["Classe"] = v["IAC"].apply(classificar_iac)
     params = {"media": media, "M_10_maiores": M, "X_10_menores": X, "n_extremos": n,
               "n_anos": len(v), "ano_ini": int(v["Ano"].min()), "ano_fim": int(v["Ano"].max())}

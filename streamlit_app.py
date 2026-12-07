@@ -666,9 +666,10 @@ chuva registrada: pode ser seca real ou falta de medição. Por padrão, nos mes
 Anos com os 12 meses em “-” ficam sem dado. Município com mais de um posto: média mês a mês dos postos marcados.
 
 **Índice de Anomalia de Chuva (IAC).** Rooy (1965), adaptado por Freitas (2005): anomalia positiva
-IAC = 3·(N − N̄)/(M̄ − N̄); negativa IAC = −3·(N − N̄)/(X̄ − N̄), com N̄ a média anual e M̄, X̄ as médias dos 10 maiores
-e dos 10 menores totais. Classes (Araújo et al., 2009): ≥ 4 extremamente úmido; 2 a 4 muito úmido; 0 a 2 úmido;
-0 a −2 seco; −2 a −4 muito seco; ≤ −4 extremamente seco. Só entram anos com o mínimo de meses escolhido.
+IAC = 3·(N − N̄)/(M̄ − N̄); negativa IAC = −3·(N − N̄)/(X̄ − N̄). Como na planilha do projeto, N é a média dos meses
+com dado no ano (num ano completo, equivale ao total anual), N̄ a média total e M̄, X̄ as médias dos 10 maiores e dos
+10 menores. Classes (Araújo et al., 2009): > 4 extremamente úmido; 2 a 4 muito úmido; 0 a 2 úmido; 0 a −2 seco;
+−2 a −4 muito seco; < −4 extremamente seco. Só entram anos com o mínimo de meses escolhido.
 
 **SPI.** Índice de Precipitação Padronizada (McKee et al., 1993): a chuva acumulada em 1, 3, 6 ou 12 meses é ajustada
 a uma distribuição gama (com probabilidade de zero) para cada mês do ano e convertida em desvios padronizados.
