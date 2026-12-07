@@ -144,7 +144,11 @@ def grafico_iac_mensal(iac_m: pd.DataFrame, nome: str) -> Figure:
     altura = max(4.5, min(12, 0.18 * len(t) + 1.8))
     f = _fig(10, altura)
     ax = f.add_subplot()
-    im = ax.imshow(t.values, aspect="auto", cmap="BrBG", vmin=-6, vmax=6, interpolation="nearest")
+    import matplotlib
+    cmap = matplotlib.colormaps["BrBG"].copy()
+    cmap.set_bad("#cbd2d9")
+    im = ax.imshow(np.ma.masked_invalid(t.values.astype(float)), aspect="auto", cmap=cmap, vmin=-6, vmax=6,
+                   interpolation="nearest")
     ax.set_xticks(range(len(t.columns)), list(t.columns))
     passo = max(1, len(t) // 25)
     ax.set_yticks(range(0, len(t), passo), [str(a) for a in t.index[::passo]])
@@ -176,11 +180,15 @@ def grafico_comparacao_calor(series: dict[str, pd.DataFrame]) -> Figure:
     tab = tab.T
     f = _fig(11, max(3.2, 0.32 * len(tab) + 1.6))
     ax = f.add_subplot()
-    im = ax.imshow(tab.values, aspect="auto", cmap="BrBG", vmin=-6, vmax=6, interpolation="nearest")
+    import matplotlib
+    cmap = matplotlib.colormaps["BrBG"].copy()
+    cmap.set_bad("#cbd2d9")  # ano sem dado = cinza (não confundir com IAC perto de 0)
+    im = ax.imshow(np.ma.masked_invalid(tab.values.astype(float)), aspect="auto", cmap=cmap, vmin=-6, vmax=6,
+                   interpolation="nearest")
     ax.set_yticks(range(len(tab)), list(tab.index), fontsize=9)
     passo = max(1, -(-len(tab.columns) // 12))
     ax.set_xticks(range(0, len(tab.columns), passo), [str(a) for a in tab.columns[::passo]], fontsize=9)
-    ax.set_title("IAC por localidade e ano (marrom = seco · verde-azulado = úmido)", fontsize=13,
+    ax.set_title("IAC por localidade e ano (marrom = seco · verde-azulado = úmido · cinza = sem dado)", fontsize=13,
                  fontweight="bold", loc="left", color=COR_TEXTO)
     f.colorbar(im, ax=ax, label="IAC", shrink=0.9)
     return f

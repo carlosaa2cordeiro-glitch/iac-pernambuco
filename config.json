@@ -12,8 +12,8 @@
     "valor_visualizacao": ""
   },
   "formato_data": "%d/%m/%Y",
-  "pausa_entre_consultas_seg": 1.0,
-  "tempo_limite_seg": 60,
+  "pausa_entre_consultas_seg": 1.5,
+  "tempo_limite_seg": 120,
   "anos_por_consulta": 100,
   "ano_inicial_padrao": 1990,
   "ano_final_padrao": 2025,

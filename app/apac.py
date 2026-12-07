@@ -80,22 +80,20 @@ def normalizar(txt) -> str:
     return re.sub(r"\s+", " ", txt).strip().lower()
 
 
-# grafias diferentes do mesmo município (APAC antiga x IBGE atual)
+# grafias diferentes do mesmo município (APAC antiga x IBGE atual), já sem acento e sem "da/de/do"
+_STOP_MUN = {"da", "de", "do", "das", "dos", "e"}
 _ALIASES_MUNICIPIO = {
-    "iguaraci": "iguaracy", "sao caetano": "sao caitano", "cha da alegria": "cha de alegria",
-    "palmerina": "palmeirina", "amaragi": "amaraji", "lagoa do itaenga": "lagoa de itaenga",
-    "belem de sao francisco": "belem do sao francisco", "itamaraca": "ilha de itamaraca",
-    "quixaba": "quixaba", "iati": "iati", "sao vicente ferrer": "sao vicente ferrer",
-    "moreilandia": "moreilandia", "exu": "exu", "fernando de noronha": "fernando de noronha",
+    "iguaraci": "iguaracy", "sao caetano": "sao caitano", "palmerina": "palmeirina", "amaragi": "amaraji",
+    "itamaraca": "ilha itamaraca", "calcados": "calcado", "santa cruz venerada": "santa cruz",
 }
 
 
 def chave_municipio(nome) -> str:
-    """Chave para comparar nomes de municípios ignorando acento, maiúsculas e grafias antigas."""
-    n = normalizar(nome)
-    n = re.sub(r"[^a-z ]", " ", n)
-    n = re.sub(r"\s+", " ", n).strip()
-    return _ALIASES_MUNICIPIO.get(n, n)
+    """Chave para comparar municípios: ignora acento, maiúsculas, espaços extras, "da/de/do" e grafias antigas
+    (ex.: "Buique" = "Buíque", "São Lourenço Mata" = "São Lourenço da Mata", "Calçados" = "Calçado")."""
+    n = re.sub(r"[^a-z ]", " ", normalizar(nome))
+    k = " ".join(w for w in n.split() if w not in _STOP_MUN)
+    return _ALIASES_MUNICIPIO.get(k, k)
 
 
 def carregar_config() -> dict:
@@ -663,6 +661,38 @@ def extrair_mensal(html_ou_tabelas, ano_padrao: Optional[int] = None, codigo_pos
     return out.sort_values(["ano", "mes"]).reset_index(drop=True)
 
 
+def inspecionar_resposta(html: str) -> dict:
+    """Resumo do que veio na resposta: nº de tabelas de chuva, linhas e códigos de posto encontrados."""
+    info = {"tabelas": 0, "linhas": 0, "codigos": [], "tamanho": len(html or "")}
+    try:
+        tabelas = ler_tabelas_html(html)
+    except Exception:
+        return info
+    for t in tabelas:
+        t = _achatar_colunas(t.copy())
+        ncols = [normalizar(c) for c in t.columns]
+        meses = sum(1 for n in ncols if len(n) <= 12 and _mes_de(n)[0])
+        if meses < 10:
+            continue
+        info["tabelas"] += 1
+        info["linhas"] += len(t)
+        col_cod = next((c for c, n in zip(t.columns, ncols) if n.startswith("codigo") or n in ("cod", "id")), None)
+        if col_cod is not None:
+            for v in t[col_cod].dropna().astype(str).unique()[:10]:
+                info["codigos"].append(v.replace(".0", ""))
+    return info
+
+
+def motivo_vazio(info: dict, codigo: str) -> str:
+    if info["tabelas"] == 0:
+        return "a APAC não devolveu tabela de chuva" + (" (página vazia)" if info["tamanho"] < 500 else "")
+    if info["linhas"] == 0:
+        return "a tabela veio sem linhas (posto sem registros no período)"
+    if info["codigos"] and codigo not in info["codigos"]:
+        return f"a tabela veio com outro(s) código(s) de posto: {', '.join(info['codigos'][:5])}"
+    return "a tabela veio só com meses sem registro"
+
+
 def importar_arquivo(caminho: str | Path) -> pd.DataFrame:
     """Lê um arquivo exportado da APAC (.xls que na verdade é HTML, .xlsx, .csv)."""
     caminho = Path(caminho)
@@ -991,6 +1021,41 @@ class MotorNavegador:
             pass
         self.page.wait_for_timeout(600)
 
+    _JS_PRONTO = """() => {
+        if (window.__appiac_antigo) {   // mesma página: só vale se chegou conteúdo novo por JavaScript
+            const tabs = document.querySelectorAll('table').length;
+            const tam = ((document.body && document.body.innerText) || '').length;
+            return tabs > window.__appiac_tabs || tam > window.__appiac_tam + 300;
+        }
+        return document.readyState === 'complete';   // página nova (envio normal do formulário)
+    }"""
+
+    def _enviar_e_aguardar(self, seletor_posto: str):
+        """
+        Clica em Pesquisar e ESPERA a APAC responder. Para postos com muitos anos o servidor leva vários
+        segundos (ou mais de um minuto) para montar a tabela; ler a página antes disso dá "sem tabela".
+        """
+        import time as _t
+        self.page.evaluate("() => { window.__appiac_antigo = true; "
+                           "window.__appiac_tabs = document.querySelectorAll('table').length; "
+                           "window.__appiac_tam = ((document.body && document.body.innerText) || '').length; }")
+        try:
+            self.ultimo_envio = self.page.evaluate(self._JS_ENVIAR, seletor_posto)
+        except Exception as e:  # a navegação pode começar durante o clique
+            self.ultimo_envio = f"clique (navegou: {str(e)[:60]})"
+        limite = _t.time() + max(180, int(self.cfg.get("tempo_limite_seg", 60)) * 3)
+        while _t.time() < limite:
+            try:
+                self.page.wait_for_function(self._JS_PRONTO, timeout=15000)
+                break
+            except Exception:
+                continue  # página no meio da troca ou servidor ainda calculando: espera mais
+        try:
+            self.page.wait_for_load_state("networkidle", timeout=20000)
+        except Exception:
+            pass
+        self.page.wait_for_timeout(400)
+
     def consultar(self, posto: Posto, inicio: date, fim: date, vis=None) -> str:
         if not self.form:
             self.abrir()
@@ -1017,8 +1082,7 @@ class MotorNavegador:
             self._preencher(f["data_inicial"], formatar_data(self.form, f["data_inicial"], inicio, self.cfg))
         if "data_final" in f:
             self._preencher(f["data_final"], formatar_data(self.form, f["data_final"], fim, self.cfg))
-        self.ultimo_envio = self.page.evaluate(self._JS_ENVIAR, self._sel(f["posto"]).split(",")[0])
-        self._esperar(self.cfg["tempo_limite_seg"] * 1000)
+        self._enviar_e_aguardar(self._sel(f["posto"]).split(",")[0])
         # junta o conteúdo da página e de quadros internos (resultado às vezes vem num iframe)
         partes = [self.page.content()]
         for fr in self.page.frames[1:]:
@@ -1050,6 +1114,10 @@ class ColetorAPAC:
         self.estrategia = None            # (motor, visualização) que funcionou
         self.estrategia_confirmada = False
         self._codigo_atual = None
+        self.vazios_seguidos = 0
+        self.tentativas_extras = 0
+        self.navegador_sem_sucesso = 0
+        self.ultimo_motivo = ""
 
     def _motor(self, forcar: Optional[str] = None):
         if self.motor and (not forcar or forcar == "auto" or self.motor.nome == forcar):
@@ -1131,7 +1199,9 @@ class ColetorAPAC:
                 for a in bloco:
                     status = "ok" if (not df.empty and (df["ano"] == a).any()) else "vazio"
                     self.cache.marcar_consulta(posto.codigo, a, status)
-                self.log(f"  {a0}{'–'+str(a1) if a1!=a0 else ''}: {len(df)} meses lidos")
+                motivo = f"  ({self.ultimo_motivo})" if df.empty and self.ultimo_motivo else ""
+                self.log(f"  {a0}{'–'+str(a1) if a1!=a0 else ''}: {len(df)} meses lidos{motivo}")
+                self.ultimo_motivo = ""
             except Exception as e:
                 for a in bloco:
                     self.cache.marcar_consulta(posto.codigo, a, "erro")
@@ -1151,53 +1221,72 @@ class ColetorAPAC:
                             traco_zero=bool(self.cfg.get("traco_como_zero", True)))
         return df[(df["ano"] >= a0) & (df["ano"] <= a1)]
 
+    def _tentar(self, m, posto: Posto, ini: date, fim: date, vis, a0: int, a1: int) -> pd.DataFrame:
+        """Uma consulta + leitura. Trata código de posto trocado e registra o motivo quando vem vazio."""
+        html = m.consultar(posto, ini, fim, vis)
+        df = self._ler(html, a0, a1)
+        if not df.empty:
+            return df
+        df2, info = self._ler_sem_codigo(html, a0, a1)
+        if not df2.empty and len(set(info["codigos"])) == 1:
+            self.log(f"  aviso: a APAC devolveu o código {info['codigos'][0]} para o posto {posto.codigo}; usando esses dados")
+            return df2
+        self.ultimo_motivo = motivo_vazio(info, posto.codigo)
+        self._salvar_diagnostico(f"vazio_{posto.codigo}_{a0}_{m.nome}_{vis[1] if vis else 'padrao'}.html", html,
+                                 f"{self.ultimo_motivo} | envio: {getattr(m, 'ultimo_envio', '')}")
+        return df
+
     def _consultar_e_ler(self, posto: Posto, a0: int, a1: int) -> pd.DataFrame:
         """
-        Tenta a consulta da forma que já funcionou antes; se vier sem dados, tenta as outras visualizações
-        (diária/mensal) e, se preciso, o modo navegador (para sites que montam o resultado por JavaScript).
-        Guarda a combinação que funcionar para as próximas consultas.
+        Usa a forma de consulta que já funcionou. Se vier vazio, tenta as outras visualizações no modo rápido e
+        depois no modo navegador (só nos primeiros postos vazios, para não deixar a coleta lenta).
         """
         ini, fim = date(a0, 1, 1), min(date(a1, 12, 31), date.today())
         self._codigo_atual = posto.codigo
+        vazio = pd.DataFrame(columns=["ano", "mes", "valor", "dias"])
         if self.estrategia:
             motor_nome, vis = self.estrategia
-            m = self._motor(motor_nome)
-            df = self._ler(m.consultar(posto, ini, fim, vis), a0, a1)
-            if not df.empty or self.estrategia_confirmada:
+            df = self._tentar(self._motor(motor_nome), posto, ini, fim, vis, a0, a1)
+            if not df.empty:
                 return df
-        tentativas = []
-        m = self._motor()
-        for vis in opcoes_visualizacao(m.form, self.cfg):
-            tentativas.append((m.nome, vis))
-        if m.nome == "requests":
-            tentativas += [("navegador", None)]
-        ultimo = pd.DataFrame(columns=["ano", "mes", "valor", "dias"])
-        for motor_nome, vis in tentativas:
+            if self.tentativas_extras >= 6:
+                return df  # posto provavelmente sem dados mesmo
+            self.tentativas_extras += 1
+        motores = ["requests", "navegador"] if self.cfg.get("motor", "auto") == "auto" else [self.cfg["motor"]]
+        for motor_nome in motores:
+            if motor_nome == "navegador" and self.navegador_sem_sucesso >= 3:
+                continue
             try:
-                if self.motor and self.motor.nome != motor_nome:
-                    self.log(f"  sem dados no modo {self.motor.nome}; tentando no modo {motor_nome} (navegador)…")
-                    self.motor.fechar()
-                    self.motor = None
                 m = self._motor(motor_nome)
-                lista_vis = [vis] if vis is not None or motor_nome != "navegador" else opcoes_visualizacao(m.form, self.cfg)
-                for v in lista_vis:
-                    html = m.consultar(posto, ini, fim, v)
-                    df = self._ler(html, a0, a1)
+                for v in opcoes_visualizacao(m.form, self.cfg):
+                    if self.estrategia == (motor_nome, v):
+                        continue
+                    df = self._tentar(m, posto, ini, fim, v, a0, a1)
                     if not df.empty:
-                        self.estrategia = (motor_nome, v)
-                        self.estrategia_confirmada = True
-                        self.log(f"  ✔ forma de consulta que funcionou: modo {motor_nome}, visualização {v[1] if v else '-'}")
+                        if self.estrategia:
+                            self.log(f"  ✔ este posto respondeu no modo {motor_nome}, visualização {v[1] if v else '-'}")
+                        else:
+                            self.estrategia = (motor_nome, v)
+                            self.log(f"  ✔ forma de consulta que funcionou: modo {motor_nome}, visualização {v[1] if v else '-'}")
                         return df
-                    self._salvar_diagnostico(f"resposta_{posto.codigo}_{a0}_{motor_nome}_{v[1] if v else 'padrao'}.html",
-                                             html, getattr(m, "ultimo_envio", ""))
+                if motor_nome == "navegador":
+                    self.navegador_sem_sucesso += 1
             except Exception as e:
                 self.log(f"  tentativa ({motor_nome}) falhou: {str(e).splitlines()[0][:160]}")
-        return ultimo
+                if motor_nome == "navegador":
+                    self.navegador_sem_sucesso += 1
+        return vazio
+
+    def _ler_sem_codigo(self, html: str, a0: int, a1: int):
+        info = inspecionar_resposta(html)
+        df = extrair_mensal(html, ano_padrao=a0 if a0 == a1 else None, codigo_posto=None,
+                            traco_zero=bool(self.cfg.get("traco_como_zero", True)))
+        return df[(df["ano"] >= a0) & (df["ano"] <= a1)], info
 
     def _salvar_diagnostico(self, nome: str, html: str, extra: str = ""):
         pasta = DADOS_DIR / "diagnostico"
         pasta.mkdir(parents=True, exist_ok=True)
-        if len(list(pasta.glob("resposta_*.html"))) >= 12:
+        if len(list(pasta.glob("*.html"))) >= 15:
             return
         nome = re.sub(r"[^\w.\-]+", "_", nome)
         (pasta / nome).write_text((f"<!-- {extra} -->\n" if extra else "") + html, encoding="utf-8")

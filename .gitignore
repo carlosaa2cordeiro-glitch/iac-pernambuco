@@ -1,0 +1,6 @@
+dados/cache_coleta.sqlite
+dados/cache_apac.sqlite
+dados/diagnostico/
+.venv/
+__pycache__/
+*.pyc

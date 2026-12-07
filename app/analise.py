@@ -24,16 +24,29 @@ class ResultadoAnalise:
     testes: pd.DataFrame
     resumo: str
     opcoes: c.OpcoesSerie = field(default_factory=c.OpcoesSerie)
+    composicao: c.Composicao = field(default_factory=c.Composicao)
+    origem: pd.DataFrame | None = None      # Ano x mês: "" = posto principal/média, nome = posto que completou
+    info_composicao: dict = field(default_factory=dict)
+    por_posto: dict = field(default_factory=dict)  # nome -> tabela Ano x mês de cada posto (após regra dos zeros)
 
 
-def analisar(nome: str, series: dict[str, pd.DataFrame], op: c.OpcoesSerie) -> ResultadoAnalise:
-    tab_orig = c.combinar_postos(series)
+def analisar(nome: str, series: dict[str, pd.DataFrame], op: c.OpcoesSerie,
+             comp: c.Composicao | None = None) -> ResultadoAnalise:
+    comp = comp or c.Composicao()
+    tab_orig, origem, info = c.compor_serie(series, comp, op.zeros_chuvosos_falha)
     if tab_orig.empty:
         raise ValueError("Não há dados de chuva para esta seleção. Faça a coleta primeiro.")
     tab, anual = c.preparar_serie(tab_orig, op)
-    original_filtrada, _ = c.preparar_serie(tab_orig, c.OpcoesSerie(op.ano_ini, op.ano_fim, op.meses_minimos, False))
+    original_filtrada, _ = c.preparar_serie(tab_orig, c.OpcoesSerie(op.ano_ini, op.ano_fim, op.meses_minimos, False, op.zeros_chuvosos_falha))
     iac, params = c.calcular_iac(anual)
     validos = iac.dropna(subset=["IAC"])
+    origem = origem.reindex(tab.index)
+    por_posto = {}
+    for k, df in series.items():
+        if df is not None and not df.empty:
+            t = c.tabela_mensal(df)
+            t = c.zeros_suspeitos_para_falha(t) if op.zeros_chuvosos_falha else t
+            por_posto[k] = t[(t.index >= tab.index.min()) & (t.index <= tab.index.max())]
     testes = c.testes_tendencia(iac)
     return ResultadoAnalise(
         nome=nome,
@@ -50,4 +63,8 @@ def analisar(nome: str, series: dict[str, pd.DataFrame], op: c.OpcoesSerie) -> R
         testes=testes,
         resumo=c.resumo_texto(nome, iac, params, testes),
         opcoes=op,
+        composicao=comp,
+        origem=origem,
+        info_composicao=info,
+        por_posto=por_posto,
     )

@@ -59,9 +59,28 @@ def tabela_mensal(df_longo: pd.DataFrame) -> pd.DataFrame:
     return t
 
 
-def combinar_postos(series: dict[str, pd.DataFrame]) -> pd.DataFrame:
+def zeros_suspeitos_para_falha(tab: pd.DataFrame, mediana_min: float = 30.0, freq_max: float = 0.25) -> pd.DataFrame:
+    """
+    Na APAC, "-" (gravado como 0 mm) significa "nenhum dia com chuva > 0 registrado": pode ser seca real ou
+    falta de medição. Num mês em que o posto normalmente chove bastante (mediana ≥ 30 mm) e em que o zero é
+    raro (< 25% dos anos), o zero é tratado como FALHA. Nos meses secos (zero comum) continua valendo 0 mm.
+    """
+    t = tab.copy()
+    for m in t.columns:
+        s = t[m].dropna()
+        pos = s[s > 0]
+        if len(pos) < 5:
+            continue
+        if pos.median() >= mediana_min and (s == 0).mean() < freq_max:
+            t.loc[t[m] == 0, m] = np.nan
+    return t
+
+
+def combinar_postos(series: dict[str, pd.DataFrame], zeros_chuvosos_falha: bool = True) -> pd.DataFrame:
     """Média mês a mês de vários postos (ex.: todos os postos do município)."""
     tabs = [tabela_mensal(df) for df in series.values() if not df.empty]
+    if zeros_chuvosos_falha:
+        tabs = [zeros_suspeitos_para_falha(t) for t in tabs]
     if not tabs:
         return pd.DataFrame(columns=MESES)
     if len(tabs) == 1:
@@ -70,12 +89,93 @@ def combinar_postos(series: dict[str, pd.DataFrame]) -> pd.DataFrame:
     return empilhado.groupby(level=1).mean()
 
 
+# ----------------------------------------------------------------------------------------
+# posto principal completado por outros postos (preenchimento de falhas por posto vizinho)
+# ----------------------------------------------------------------------------------------
+@dataclass
+class Composicao:
+    """Como juntar os postos de um município.
+
+    modo = "media": média mês a mês de todos os postos (padrão antigo).
+    modo = "principal": a série é a do 1º posto; as falhas são completadas pelos outros postos,
+        na ordem em que aparecem (o 2º tem prioridade sobre o 3º etc.).
+    preenchimento = "mes": completa cada mês em falha; "ano": troca o ano inteiro quando o
+        posto principal não tem o ano completo e o posto complementar tem mais meses nele.
+    ajuste_razao: multiplica o valor emprestado pela razão entre as médias anuais dos dois postos
+        nos anos em que ambos estão completos (método da razão normal).
+    """
+    modo: str = "media"
+    preenchimento: str = "mes"
+    ajuste_razao: bool = False
+
+
+def _fator_razao(principal: pd.DataFrame, outro: pd.DataFrame, minimo_anos: int = 5) -> tuple[float, int]:
+    a = principal[principal.notna().sum(axis=1) == 12].sum(axis=1)
+    b = outro[outro.notna().sum(axis=1) == 12].sum(axis=1)
+    comuns = a.index.intersection(b.index)
+    if len(comuns) < minimo_anos or b.loc[comuns].mean() <= 0:
+        return 1.0, len(comuns)
+    return float(a.loc[comuns].mean() / b.loc[comuns].mean()), len(comuns)
+
+
+def compor_serie(series: dict[str, pd.DataFrame], comp: Composicao | None = None,
+                 zeros_chuvosos_falha: bool = True) -> tuple[pd.DataFrame, pd.DataFrame, dict]:
+    """Retorna (tabela Ano×mês, origem Ano×mês com o nome do posto de cada valor, informações).
+
+    Na origem, "" = valor do posto principal (ou média, no modo média) e NaN = falha.
+    """
+    comp = comp or Composicao()
+    tabs = {}
+    for nome, df in series.items():
+        if df is None or df.empty:
+            continue
+        t = tabela_mensal(df)
+        tabs[nome] = zeros_suspeitos_para_falha(t) if zeros_chuvosos_falha else t
+    info = {"modo": comp.modo, "postos": list(tabs), "fatores": {}, "preenchidos": {}}
+    if not tabs:
+        vazio = pd.DataFrame(columns=MESES)
+        return vazio, vazio.copy(), info
+    if comp.modo != "principal" or len(tabs) == 1:
+        tab = combinar_postos(series, zeros_chuvosos_falha)
+        origem = pd.DataFrame("", index=tab.index, columns=MESES).where(tab.notna())
+        if comp.modo == "principal":
+            info["principal"] = next(iter(tabs))
+        return tab, origem, info
+
+    nomes = list(tabs)
+    principal = nomes[0]
+    anos = sorted(set().union(*[set(t.index) for t in tabs.values()]))
+    tab = tabs[principal].reindex(anos).astype(float)
+    origem = pd.DataFrame("", index=tab.index, columns=MESES).where(tab.notna())
+    base = tabs[principal]
+    info["principal"] = principal
+    for nome in nomes[1:]:
+        outro = tabs[nome].reindex(anos).astype(float)
+        fator, n_comuns = _fator_razao(base, tabs[nome]) if comp.ajuste_razao else (1.0, 0)
+        info["fatores"][nome] = (fator, n_comuns)
+        if comp.preenchimento == "ano":
+            n_tab, n_outro = tab.notna().sum(axis=1), outro.notna().sum(axis=1)
+            trocar = (n_tab < 12) & (n_outro > n_tab)
+            for ano in tab.index[trocar]:
+                tab.loc[ano] = outro.loc[ano] * fator
+                origem.loc[ano] = pd.Series(nome, index=MESES).where(outro.loc[ano].notna())
+            info["preenchidos"][nome] = int(outro.loc[trocar].notna().sum().sum())
+        else:
+            mask = tab.isna() & outro.notna()
+            tab = tab.mask(mask, outro * fator)
+            origem = origem.mask(mask, nome)
+            info["preenchidos"][nome] = int(mask.sum().sum())
+    tab.index.name = "Ano"
+    return tab, origem, info
+
+
 @dataclass
 class OpcoesSerie:
     ano_ini: int | None = None
     ano_fim: int | None = None
     meses_minimos: int = 12
     preencher_falhas: bool = False  # preenche meses vazios com a média do mês
+    zeros_chuvosos_falha: bool = True  # "-" (0 mm) em mês normalmente chuvoso = falha de medição
 
 
 def preparar_serie(tab: pd.DataFrame, op: OpcoesSerie) -> tuple[pd.DataFrame, pd.DataFrame]:

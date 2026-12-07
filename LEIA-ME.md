@@ -80,6 +80,40 @@ pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 
+## Páginas do site
+
+- **Visão geral** — listras de chuva do estado (IAC médio por ano), mapa de calor por bacia e anos extremos com a fase do ENSO.
+- **Município** — IAC anual, chuva anual com tendência de Sen, climatologia com a quadra chuvosa e mapa de calor mensal.
+- **Bacia** — IAC de todos os municípios da bacia e ranking.
+- **Clima e hidrologia** — SPI (1, 3, 6 e 12 meses), eventos de seca, concentração da chuva (PCI) e relação com El Niño/La Niña (índice RONI/ONI da NOAA).
+- **Dados e planilha** — tabela mensal e a planilha Excel completa.
+- **Postos** e **Método**.
+
+## Completar um posto com outro (ex.: Inajá)
+
+Na barra lateral, abra **Postos usados** e escolha **Posto principal + complementares**:
+
+1. **Posto principal** — o posto cuja série você quer usar (ex.: Inajá (CHESF) (33)).
+2. **Completar as falhas com** — os postos que emprestam os dados que faltam, em ordem de prioridade
+   (ex.: Inajá (149)). O 1º da lista é usado primeiro; o que ele não tiver vem do 2º, e assim por diante.
+3. **O que completar** — *Mês a mês* (só os meses em falha) ou *Ano inteiro* (troca o ano todo quando o principal não o tem completo).
+4. **Ajustar pela razão das médias** (opcional) — multiplica o valor emprestado pela razão entre as médias anuais dos dois postos nos anos em comum (método da razão normal; precisa de 5 anos em comum).
+
+Os valores emprestados aparecem coloridos na tabela do site e na planilha (com comentário dizendo de qual posto vieram); a coluna **Fonte dos dados** da aba IAC resume, ano a ano, de onde veio cada valor.
+
+## A planilha Excel
+
+| Aba | Conteúdo |
+|---|---|
+| Leia-me | localidade, postos, composição da série, método e legenda de cores |
+| IAC | tabela completa: ano, chuva de jan a dez, total anual, meses com dado, anomalia, IAC, classe e fonte dos dados |
+| Cálculo do IAC | N̄, M̄, X̄ (fórmulas) e a série ordenada que mostra os 10 anos que formam M̄ e os 10 que formam X̄ |
+| Classes, Estatísticas, Testes, IAC mensal | frequência das classes, estatística descritiva, Mann-Kendall/Sen/Pettitt, IAC de cada mês |
+| Postos | dados originais de cada posto usado |
+| Gráficos | gráfico do IAC (Excel) e figuras |
+
+Tudo é fórmula: se corrigir um valor (números azuis) ou mudar um parâmetro (células amarelas), o resto recalcula.
+
 ## Método (resumo)
 - IAC (Rooy, 1965): positivo `3(N−N̄)/(M̄−N̄)`; negativo `−3(N−N̄)/(X̄−N̄)`; M̄/X̄ = média dos 10 maiores/menores totais anuais.
 - Classes (Freitas, 2005; Araújo et al., 2009): ≥ 4 extremamente úmido · 2 a 4 muito úmido · 0 a 2 úmido · 0 a −2 seco · −2 a −4 muito seco · ≤ −4 extremamente seco.
